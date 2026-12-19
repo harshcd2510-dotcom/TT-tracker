@@ -30,15 +30,13 @@ REACQUIRE_AFTER = 5              # after this many coasted frames, accept a stro
 MIN_HIT_SPEED_MPS = 0.8          # ignore x-velocity sign flips below this speed
 HIT_CONFIRM_FRAMES = 2           # sign must hold this many frames to count as a hit
 NET_MARGIN_M = 0.15              # hits must occur this far from the net (table m)
-BOUNCE_TABLE_MARGIN_M = 0.25     # slack around table bounds for bounce detection
-RALLY_END_FRAMES = 18            # tracker-lost frames before a rally is over
+BOUNCE_TABLE_MARGIN_M = 0.055
+RALLY_END_SECONDS = 0.35
 RALLY_END_STILL_MPS = 0.25       # tracked ball moving slower than this while low = point over
-RALLY_END_STILL_FRAMES = 12
+STILL_SECONDS = 0.25
 
 # Placement zones: split each table half into 3 along the length axis
 ZONE_NAMES = ("short", "mid", "long")  # distance from the net
 
 # Overlay
 TRAIL_LEN = 42                   # trajectory trail points drawn
-TOAST_FRAMES = 45                # how long an event label stays on screen
-HUD_ALPHA = 0.55

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TT Tracker · Session</title>
+<style>
+:root{color-scheme:dark;--mint:#80f5be;--coral:#ff936c;--muted:#a3b3bd;--line:#2b3942;--card:#162129}
+*{box-sizing:border-box}
+body{margin:0;background:#0d151b;color:#f4f8fa;font:15px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1200px;padding:0 4% 32px;margin:auto}
+header,.row,.keys{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:78px;border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;font:italic 950 23px Arial;letter-spacing:-1px}
+.logo svg{width:36px;margin-right:7px}
+button{background:transparent;border:1px solid #465963;color:inherit;font:600 13px system-ui;cursor:pointer;border-radius:8px;padding:9px 16px}
+button:hover,button:focus-visible{border-color:var(--mint);color:var(--mint)}
+h1{font-size:clamp(28px,4vw,46px);letter-spacing:-.05em;margin:0;line-height:1.1}
+h2{font-size:19px;letter-spacing:-.025em;margin:0}
+small,.tag,th{color:var(--muted);font:600 11px ui-monospace,monospace;text-transform:uppercase;letter-spacing:.09em}
+#status{color:var(--mint);margin-bottom:9px;display:block}
+.title{margin:30px 0 24px;flex-wrap:wrap}
+#clock{font:500 27px ui-monospace,monospace}
+#camera{display:block;margin-top:6px}
+#feed{display:block;width:100%;max-height:62vh;object-fit:contain;background:#050b10;border-radius:14px;margin-bottom:16px}
+#feed[hidden]{display:none}
+.metrics,.grid{display:grid;gap:16px;margin-bottom:16px}
+.metrics{grid-template-columns:repeat(4,1fr)}
+.grid{grid-template-columns:1.12fr 1fr}
+section,article{padding:22px 24px;background:var(--card);border-radius:15px;border:1px solid var(--line);min-width:0}
+article:first-child{background:var(--mint);color:#0c2522}
+article:first-child small{color:#244d43}
+strong{font-size:clamp(34px,4vw,55px);letter-spacing:-.05em;line-height:1;display:block;margin-top:9px}
+strong span{font-size:14px;letter-spacing:0;margin-left:6px}
+#court{width:100%;display:block;margin:20px auto;overflow:visible}
+.zones{display:grid;grid-template-columns:repeat(3,1fr);gap:15px}
+.zones b{display:block;margin-top:3px;font-size:22px}
+.track{height:6px;background:#33444e;border-radius:3px;overflow:hidden;margin-top:9px}
+.track div{height:100%;background:var(--mint)}
+.split{display:flex;align-items:end;justify-content:space-between;margin:18px 0 8px}
+.split b{font-size:32px;letter-spacing:-.04em}
+.left{color:var(--mint)}.right{color:var(--coral)}
+#balance{height:10px;background:var(--coral);margin-bottom:26px}
+hr{border:0;border-top:1px solid var(--line);margin:24px 0}
+table{border-collapse:collapse;width:100%;font-size:14px;text-align:right;white-space:nowrap}
+th,td{padding:13px 0;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+td:nth-child(2){color:var(--mint);font-weight:700}
+.scroll{overflow:auto;max-height:252px;margin-top:8px}
+footer{color:var(--muted);font-size:13px;line-height:1.7;padding-top:5px}
+#note{color:var(--coral)}
+@media(max-width:800px){
+.grid{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}
+.metrics,.grid{gap:10px}section,article{padding:18px}.title{margin:23px 0}
+button{padding:8px 10px}.logo{font-size:18px}.logo svg{width:27px}.keys{gap:6px}
+small,.tag,th{font-size:10px}#clock{font-size:20px}
+}
+</style>
+<main>
+<header>
+  <div class="logo"><svg viewBox="0 0 38 36" aria-hidden="true"><path d="M4 32L17 19" stroke="#80f5be" stroke-width="6" stroke-linecap="round"/><ellipse cx="21" cy="14" rx="14" ry="12" fill="#80f5be" transform="rotate(-42 21 14)"/><circle fill="#ff936c" cx="31" cy="30" r="5"/></svg>TT TRACKER</div>
+  <div class="keys"><button id="units" title="Switch speed units">km/h ⇄</button><button id="export">↓ Rally CSV</button></div>
+</header>
+<div class="row title">
+  <div><span class="tag" id="status">Connecting</span><h1 id="title">Live session</h1></div>
+  <div><div id="clock">00:00</div><small id="camera"></small></div>
+</div>
+<img id="feed" hidden alt="Live annotated table tennis feed">
+<div class="metrics">
+  <article><small id="primary">Current rally</small><strong id="hits">–</strong></article>
+  <article><small>Peak speed</small><strong id="peak">–</strong></article>
+  <article><small>Rallies finished</small><strong id="count">–</strong></article>
+  <article><small>Avg shots / rally</small><strong id="avg">–</strong></article>
+</div>
+<div class="grid">
+<section>
+  <div class="row"><h2>Landing map</h2><small id="landings"></small></div>
+  <svg id="court" viewBox="0 0 548 305" role="img" aria-label="Estimated bounce positions by landing side">
+    <rect width="548" height="305" rx="3" fill="#174342" stroke="#80a7a6" stroke-width="2"/>
+    <path d="M274 1H547V304H274Z" fill="#393337"/>
+    <path d="M84 0V305M184 0V305M364 0V305M464 0V305" stroke="#fff" opacity=".25" stroke-dasharray="6 5"/>
+    <path d="M0 152.5H548" stroke="white" opacity=".4"/>
+    <path d="M274 -6V311" stroke="#f4f8fa" stroke-width="4"/>
+    <g id="dots"></g>
+  </svg>
+  <div class="zones" id="zones"></div>
+</section>
+<section>
+  <div class="row"><h2>Shot split</h2><small id="total"></small></div>
+  <div class="split"><div class="left"><b id="left">–</b> &nbsp;Left</div><div class="right">Right&nbsp; <b id="right">–</b></div></div>
+  <div class="track" id="balance"><div></div></div>
+  <hr>
+  <div class="row"><h2>Rally log</h2><small id="best"></small></div>
+  <div class="scroll"><table><thead><tr><th>Rally</th><th>Shots</th><th>Time</th><th id="speed">Peak</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+</div>
+<footer><div id="note"></div><div id="detail"></div>
+Speed estimates omit motion toward the camera. Positions show estimated table contacts.</footer>
+</main>
+<script>
+const snapshot = /*snapshot*/null;
+const el = id => document.getElementById(id);
+const put = (id,value) => el(id).textContent = value;
+let data, metric = true;
+const speed = n => (n * (metric ? 3.6 : 1)).toFixed(1);
+const pad = n => String(n).padStart(2,'0');
+function render(s){
+  data = s;
+  const unit = metric ? 'km/h' : 'm/s';
+  const total = s.shots_left + s.shots_right;
+  const status = snapshot ? 'Session complete' : s.tracking ? 'Live · Ball tracked' : 'Live · Searching for ball';
+  put('status',(s.demo ? 'Demo  /  ' : '') + status);
+  put('title',snapshot ? 'Session recap' : 'Live session');
+  const seconds = Math.round(s.elapsed);
+  put('clock',pad(Math.floor(seconds/60))+':'+pad(seconds%60));
+  put('camera',s.ball+' ball · '+Math.round(s.fps)+' fps');
+  put('units',unit+' ⇄');
+  put('primary',snapshot ? 'Longest rally' : 'Current rally');
+  el('hits').innerHTML = (snapshot ? s.longest_rally : s.current_rally_hits)+'<span>shots</span>';
+  el('peak').innerHTML = speed(s.top_speed_mps)+'<span>'+unit+'</span>';
+  put('count',s.rallies);
+  put('avg',s.rallies ? s.avg_rally.toFixed(1) : '–');
+  put('left',s.shots_left);
+  put('right',s.shots_right);
+  put('total',total+' shots');
+  el('balance').style.visibility = total ? 'visible' : 'hidden';
+  el('balance').firstElementChild.style.width = (100*s.shots_left/(total || 1))+'%';
+  put('best','Best · '+s.longest_rally+' shots');
+  put('landings',(s.bounces>s.placements.length ? 'Last 100 of ' : '')+s.bounces+' bounces');
+  el('dots').innerHTML = s.placements.map(([x,y,side],i) =>
+    '<circle cx="'+x*200+'" cy="'+y*200+'" r="6.5" stroke="#102128" stroke-width="1.5" fill="'+(side?'#ff936c':'#80f5be')+'"><title>Bounce '+(s.bounces-s.placements.length+i+1)+'</title></circle>').join('');
+  el('zones').innerHTML = Object.entries(s.zones).map(([zone,n]) =>
+    '<div><small>'+zone+'</small><b>'+n+'</b><div class="track"><div style="width:'+100*n/(s.bounces||1)+'%"></div></div></div>').join('');
+  put('speed','Peak '+unit);
+  el('rows').innerHTML = [...s.history].reverse().map((r,i) =>
+    '<tr><td>#'+pad(s.rallies-i)+'</td><td>'+r.hits+'</td><td>'+r.duration.toFixed(1)+'s</td><td>'+speed(r.peak_mps)+'</td></tr>').join('') ||
+    '<tr><td colspan="4">Completed rallies will appear here.</td></tr>';
+  put('note',s.calibration==='Estimated' ? 'Table position is guessed. Calibrate before relying on this map.' : '');
+  put('detail',s.inferred_openers+' inferred opening shots included · Ball detected in '+Math.round(100*s.tracked_frames/(s.frames||1))+'% of frames including breaks · '+s.calibration+' table');
+  el('export').disabled = !s.history.length;
+  put('export',s.rallies>s.history.length ? '↓ Last 20 CSV' : '↓ Rally CSV');
+}
+el('units').onclick = () => {metric = !metric; if(data) render(data)};
+el('export').onclick = () => {
+  if(!data) return;
+  const csv = ['rally,shots,bounces,seconds,peak_mps',...data.history.map((r,i) =>
+    [data.rallies-data.history.length+i+1,r.hits,r.bounces,r.duration.toFixed(3),r.peak_mps.toFixed(3)].join(','))];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv.join('\n')],{type:'text/csv'}));
+  a.download = 'tt-rallies.csv';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+async function poll(){
+  try{
+    const s = await (await fetch('/stats.json',{cache:'no-store'})).json();
+    if(s.frames) render(s);
+  }catch{put('status','Disconnected · Last update shown')}
+  setTimeout(poll,500);
+}
+if(snapshot) render(snapshot);
+else {el('feed').hidden=false; el('feed').src='/stream'; poll()}
+</script>
+</html>

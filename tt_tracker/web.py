@@ -7,40 +7,18 @@ current engine stats, polled once a second by the page.
 
 import json
 import threading
-import time
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import cv2
 
-PAGE = """<!doctype html>
-<html><head><title>TT Tracker</title><style>
-  body{background:#111;color:#ddd;font-family:monospace;margin:0;
-       display:flex;flex-direction:column;align-items:center}
-  h2{font-weight:normal;margin:12px 0 4px}
-  #stats{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;
-         max-width:960px;padding:6px 0;font-size:14px}
-  #stats b{color:#7fd4ff}
-  img{max-width:96vw;max-height:78vh;border:1px solid #333;
-      border-radius:4px}
-</style></head><body>
-<h2>TT Tracker</h2>
-<div id="stats"></div>
-<img src="/stream">
-<script>
-const el = document.getElementById('stats');
-const keys = [["shots_left","Shots L"],["shots_right","Shots R"],
-  ["bounces","Bounces"],["rallies","Rallies"],["longest_rally","Longest"],
-  ["avg_rally","Avg rally"],["top_speed_mps","Top m/s"]];
-async function tick(){
-  try{
-    const s = await (await fetch('/stats.json')).json();
-    el.innerHTML = keys.map(([k,l]) =>
-      `<span>${l}: <b>${(typeof s[k]==='number'?s[k].toFixed(1):s[k])}</b></span>`
-    ).join('');
-  }catch(e){}
-}
-setInterval(tick,1000); tick();
-</script></body></html>"""
+PAGE = Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8")
+
+
+def save_report(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(data, allow_nan=False).replace("<", r"\u003c")
+    path.write_text(PAGE.replace("/*snapshot*/null", payload), encoding="utf-8")
 
 
 class _State:
@@ -69,6 +47,7 @@ def make_server(state: _State, port: int) -> ThreadingHTTPServer:
             data = body.encode() if isinstance(body, str) else body
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -103,6 +82,6 @@ def make_server(state: _State, port: int) -> ThreadingHTTPServer:
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv

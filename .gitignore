@@ -5,3 +5,5 @@ __pycache__/
 calibration.json
 *.mp4
 tools/*_gt.json
+
+reports/

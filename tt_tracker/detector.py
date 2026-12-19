@@ -1,7 +1,7 @@
 """Ball detection: HSV color candidates gated by frame-difference motion.
 
 No ML models - fast enough for real-time on CPU. A detection is strong when a
-blob is both the ball's color AND moving; weak color-only or motion-only
+blob is both the ball's color AND moving; weak color-only
 candidates near the tracker prediction are accepted as fallbacks.
 """
 
@@ -69,9 +69,9 @@ class BallDetector:
         color_mask = cv2.morphologyEx(color_mask, cv2.MORPH_OPEN, self._kernel)
 
         motion_mask = np.zeros_like(color_mask)
-        if len(self._prev) >= 2:
+        if self._prev:
             d1 = cv2.absdiff(gray, self._prev[-1])
-            d2 = cv2.absdiff(gray, self._prev[-2])
+            d2 = cv2.absdiff(gray, self._prev[0])
             diff = cv2.max(d1, d2)
             motion_mask = cv2.threshold(
                 diff, config.MOTION_DIFF_THRESH, 255, cv2.THRESH_BINARY
@@ -118,12 +118,11 @@ class BallDetector:
             if not (config.MIN_BALL_AREA <= area <= self._max_area()):
                 continue
             cx, cy = cents[i]
-            sel = labels == i
-            if sel.sum() == 0:
-                continue
-            has_color = bool((color_mask[sel] > 0).any())
-            has_motion = bool((motion_mask[sel] > 0).any())
             x, y, w, h = stats[i, :4]
+            roi = np.s_[y:y+h, x:x+w]
+            sel = labels[roi] == i
+            has_color = bool(color_mask[roi][sel].any())
+            has_motion = bool(motion_mask[roi][sel].any())
             per = 2 * (w + h)
             circ = 4 * np.pi * area / (per * per) if per else 0.0
             if circ < config.MIN_CIRCULARITY * 0.7:

@@ -1,7 +1,4 @@
-"""Draws all annotations onto the frame: ball, trail, court lines, HUD,
-placement mini-map, player-activity bars, and transient event toasts."""
-
-import time
+"""Resolution-aware broadcast overlay for the live feed and recording."""
 
 import cv2
 import numpy as np
@@ -9,127 +6,108 @@ import numpy as np
 from . import config
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
+MINT = (172, 244, 112)
+CORAL = (102, 139, 255)
+PAPER = (242, 247, 244)
+MUTED = (184, 183, 164)
+INK = (33, 27, 19)
 
 
 class Overlay:
-    def __init__(self, calib=None):
+    def __init__(self, calib):
         self.calib = calib
-        self._toasts = []  # (text, color, expiry_time)
+        self.message = ""
+        self.expiry = 0
+        self.contact = None
 
-    # ------------------------------------------------------------------ #
-    def toast(self, text, color=(0, 255, 255), ttl=None):
-        ttl = ttl if ttl is not None else config.TOAST_FRAMES / 30.0
-        self._toasts.append((text, color, time.time() + ttl))
-
-    def _draw_toasts(self, img):
-        now = time.time()
-        self._toasts = [t for t in self._toasts if t[2] > now]
-        h = img.shape[0]
-        for i, (text, color, _) in enumerate(self._toasts[-4:]):
-            y = h - 90 - i * 28
-            cv2.putText(img, text, (16, y), FONT, 0.8, color, 2, cv2.LINE_AA)
-
-    # ------------------------------------------------------------------ #
-    def draw(self, img, tracker, engine, fps, detected, player_motion=(0, 0),
-             det_pos=None):
-        if self.calib is not None:
-            self._draw_table(img)
-        self._draw_ball(img, tracker, detected, det_pos)
-        self._draw_hud(img, engine, fps, player_motion)
-        if self.calib is not None:
-            self._draw_minimap(img, engine)
-        self._draw_toasts(img)
-        return img
-
-    # ------------------------------------------------------------------ #
-    def _draw_table(self, img):
-        cv2.polylines(img, [self.calib.image_poly], True, (0, 200, 0), 2)
-        # net line: table x = NET_X across the width
-        a = self.calib.table_to_image(config.NET_X, 0)
-        b = self.calib.table_to_image(config.NET_X, config.TABLE_WIDTH)
-        cv2.line(img, a, b, (255, 255, 255), 2)
-        # zone dividers on the surface
-        for frac, col in ((0.45, (90, 90, 90)), (0.95, (90, 90, 90))):
-            for sgn in (-1, 1):
-                x = config.NET_X + sgn * frac
-                p1 = self.calib.table_to_image(x, 0)
-                p2 = self.calib.table_to_image(x, config.TABLE_WIDTH)
-                cv2.line(img, p1, p2, col, 1, cv2.LINE_AA)
-
-    def _draw_ball(self, img, tracker, detected, det_pos=None):
-        trail = list(tracker.trail)[-config.TRAIL_LEN:]
-        if len(trail) >= 2:
-            pts = np.array([(int(p[0]), int(p[1])) for p in trail], np.int32)
-            for i in range(1, len(pts)):
-                alpha = i / len(pts)
-                cv2.line(img, tuple(pts[i - 1]), tuple(pts[i]),
-                         (0, int(200 * alpha), int(255 * alpha)),
-                         max(1, int(3 * alpha)), cv2.LINE_AA)
-        pos = det_pos if det_pos is not None else tracker.position()
-        if pos is None:
-            return
-        x, y = int(pos[0]), int(pos[1])
-        r = max(3, int(tracker.radius) + 3)
-        if tracker.lost or tracker.coasted > 0:
-            cv2.circle(img, (x, y), r + 4, (0, 165, 255), 1, cv2.LINE_AA)
-            cv2.putText(img, "?", (x + r + 4, y), FONT, 0.5,
-                        (0, 165, 255), 1, cv2.LINE_AA)
+    def event(self, event, t):
+        kind, side, *details = event
+        if kind == "rally_end":
+            self.message = f"RALLY END   /   {side['hits']} shots"
+        elif kind == "hit":
+            self.message = f"{'LEFT' if side == 0 else 'RIGHT'}   /   SHOT"
+        elif kind == "bounce":
+            self.contact = self.calib.table_to_image(*details[1]), t
+            self.message = f"{details[0].upper()}   /   BOUNCE"
         else:
-            cv2.circle(img, (x, y), r, (0, 255, 255), 2, cv2.LINE_AA)
-            cv2.drawMarker(img, (x, y), (0, 255, 255),
-                           cv2.MARKER_CROSS, r * 2, 1)
+            return
+        self.expiry = t + (2 if kind == "rally_end" else .75)
 
-    # ------------------------------------------------------------------ #
-    def _draw_hud(self, img, engine, fps, player_motion):
+    def draw(self, img, tracker, engine, fps, motion, pos, t):
+        h, w = img.shape[:2]
+        scale = min(w / 1280, h / 720)
+        def point(x, y):
+            return round(x * scale), round(y * scale)
+
+        def label(text, x, y, size=.48, color=PAPER, bold=False):
+            cv2.putText(img, text, point(x, y), FONT, size * scale, color,
+                        max(1, round(scale * (2 if bold else 1))), cv2.LINE_AA)
+
+        def panel(x, y, width, height):
+            a, b = point(x, y)
+            c, d = point(x + width, y + height)
+            area = img[b:d, a:c]
+            if area.size:
+                cv2.addWeighted(area, .15, np.full_like(area, INK), .85, 0, area)
+
+        width, height = w / scale, h / scale
+        c = self.calib
+        cv2.polylines(img, [c.image_poly], True, MINT, 1, cv2.LINE_AA)
+        cv2.line(img, c.table_to_image(config.NET_X, 0),
+                 c.table_to_image(config.NET_X, config.TABLE_WIDTH), PAPER, 1, cv2.LINE_AA)
+        if self.contact:
+            center, when = self.contact
+            if t - when < .35:
+                cv2.circle(img, center, round((10 + 58 * (t - when)) * scale),
+                           PAPER, 2, cv2.LINE_AA)
+        trail = list(tracker.trail)[-config.TRAIL_LEN:]
+        for i, (a, b) in enumerate(zip(trail, trail[1:])):
+            if a[3] and b[3]:
+                f = (i + 1) / len(trail)
+                color = tuple(int(v * (.35 + .65 * f)) for v in MINT)
+                cv2.line(img, tuple(map(round, a[:2])), tuple(map(round, b[:2])),
+                         color, max(1, round(4 * f * scale)), cv2.LINE_AA)
+        center = pos or tracker.position()
+        if center:
+            cv2.circle(img, tuple(map(round, center)), round(tracker.radius + 6 * scale),
+                       PAPER if pos else CORAL, 2 if pos else 1, cv2.LINE_AA)
+
+        panel(0, 0, width, 78)
+        label("TT  /  TRACKER", 22, 33, .7, MINT, True)
+        status = "LOCK" if pos else "SEARCH" if tracker.lost else "COAST"
+        label(f"{status}    {fps:.0f} FPS", 22, 59, .47, MUTED)
         s = engine.stats()
-        h, w = img.shape[:2]
-        bar = img.copy()
-        cv2.rectangle(bar, (0, 0), (w, 62), (15, 15, 15), -1)
-        cv2.addWeighted(bar, config.HUD_ALPHA, img, 1 - config.HUD_ALPHA, 0, img)
+        metrics = [
+            ("RALLY", str(engine.rally_hits), MINT),
+            ("LEFT", str(engine.shots[0]), MINT),
+            ("RIGHT", str(engine.shots[1]), CORAL),
+            ("KM/H", f"{engine.last_speed * 3.6:.1f}" if pos else "--", PAPER),
+            ("PEAK", f"{engine.top_speed * 3.6:.1f}", PAPER),
+            ("RALLIES", str(s["rallies"]), PAPER),
+            ("BEST", str(s["longest_rally"]), PAPER),
+        ]
+        for i, (name, value, color) in enumerate(metrics):
+            x = 240 + (width - 240) * i / len(metrics)
+            label(name, x, 25, .46, MUTED)
+            label(value, x, 61, .91, color, True)
 
-        state = ("RALLY  hits:%d" % s["current_rally_hits"]
-                 if engine.rally_active else "BETWEEN POINTS")
-        cv2.putText(img, state, (12, 24), FONT, 0.65,
-                    (0, 255, 0) if engine.rally_active else (160, 160, 160),
-                    2, cv2.LINE_AA)
-        cv2.putText(
-            img,
-            "Shots L:%d  R:%d   Speed:%.1f m/s  Top:%.1f   Rallies:%d  "
-            "Longest:%d  Avg:%.1f   %.0f fps" % (
-                s["shots_left"], s["shots_right"], engine.last_speed,
-                s["top_speed_mps"], s["rallies"], s["longest_rally"],
-                s["avg_rally"], fps),
-            (12, 52), FONT, 0.55, (230, 230, 230), 1, cv2.LINE_AA)
+        panel(0, height - 51, width, 51)
+        for i, (name, energy, color) in enumerate(zip(("L", "R"), motion, (MINT, CORAL))):
+            x = 22 if i == 0 else width - 285
+            label(f"{name} MOTION", x, height - 20, .45, color)
+            for fraction, col in ((1, (72, 70, 61)), (energy, color)):
+                cv2.line(img, point(x + 91, height - 25),
+                         point(x + 91 + 158 * fraction, height - 25),
+                         col, max(1, round(5 * scale)))
+        label(self.message if t < self.expiry else f"{len(engine.bounces)} LANDINGS   /   AVG {s['avg_rally']:.1f}",
+              width / 2 - 113, height - 18, .6, PAPER, True)
 
-        # player activity bars (bottom corners)
-        for i, (label, energy) in enumerate(
-                zip(("P1 activity", "P2 activity"), player_motion)):
-            bx = 12 if i == 0 else w - 212
-            e = min(1.0, energy)
-            cv2.rectangle(img, (bx, h - 40), (bx + 200, h - 28),
-                          (60, 60, 60), -1)
-            cv2.rectangle(img, (bx, h - 40), (bx + int(200 * e), h - 28),
-                          (0, 200, 255), -1)
-            cv2.putText(img, label, (bx, h - 46), FONT, 0.45,
-                        (200, 200, 200), 1, cv2.LINE_AA)
-
-    # ------------------------------------------------------------------ #
-    def _draw_minimap(self, img, engine):
-        """Top-down table inset with bounce placements and hit markers."""
-        h, w = img.shape[:2]
-        mw, mh = 180, 100
-        ox, oy = w - mw - 14, 76
-        panel = img.copy()
-        cv2.rectangle(panel, (ox - 6, oy - 22), (ox + mw + 6, oy + mh + 6),
-                      (15, 15, 15), -1)
-        cv2.addWeighted(panel, config.HUD_ALPHA, img, 1 - config.HUD_ALPHA, 0, img)
-        cv2.putText(img, "placement", (ox, oy - 6), FONT, 0.45,
-                    (200, 200, 200), 1, cv2.LINE_AA)
-        cv2.rectangle(img, (ox, oy), (ox + mw, oy + mh), (0, 140, 0), 1)
-        cv2.line(img, (ox + mw // 2, oy), (ox + mw // 2, oy + mh),
-                 (255, 255, 255), 1)
+        x, y = width - 198, 126
+        panel(x - 12, y - 33, 194, 140)
+        label("LANDINGS", x, y - 10, .43, MUTED)
+        cv2.rectangle(img, point(x, y), point(x + 170, y + 95), MUTED, 1)
+        cv2.line(img, point(x + 85, y), point(x + 85, y + 95), PAPER, 1)
         for tx, ty, side in engine.bounces[-60:]:
-            px = ox + int(tx / config.TABLE_LENGTH * mw)
-            py = oy + int(ty / config.TABLE_WIDTH * mh)
-            col = (255, 120, 120) if side == 0 else (120, 120, 255)
-            cv2.circle(img, (px, py), 3, col, -1, cv2.LINE_AA)
+            p = point(x + 170 * tx / config.TABLE_LENGTH, y + 95 * ty / config.TABLE_WIDTH)
+            cv2.circle(img, p, max(2, round(3 * scale)), (MINT, CORAL)[side], -1, cv2.LINE_AA)
+        return img

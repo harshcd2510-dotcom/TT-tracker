@@ -7,13 +7,12 @@ Usage:
 
 import json
 import sys
-from collections import defaultdict
+from pathlib import Path
 
 import cv2
 import numpy as np
 
-sys.path.insert(0, ".")
-from tt_tracker import config
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tt_tracker.calibration import Calibration
 from tt_tracker.detector import BallDetector
 from tt_tracker.events import EventEngine
@@ -44,19 +43,9 @@ def main():
         if not ok:
             break
         t = i * dt
-        pred = tr.predict(dt)
-        gate = config.GATE_BASE_PX + tr.coasted * 10
-        c = det.detect(f, pred, gate)
-        d = None
-        if c is not None:
-            if pred is None or tr.coasted > config.REACQUIRE_AFTER:
-                d = c
-            elif np.hypot(c.x - pred[0], c.y - pred[1]) < gate:
-                d = c
-        pos = tr.update(d, t)
-        evs = eng.step((c.x, c.y) if c is not None else None, t,
-                       radius=c.radius if c is not None else tr.radius)
-        vel = tr.measured_velocity() if pos else (0.0, 0.0)
+        d = tr.observe(det, f, t, dt)
+        pos = tr.position()
+        evs = eng.step((d.x, d.y) if d else None, t, radius=tr.radius)
         for e in evs:
             det_events.append((i, e))
         if rec["x"] is not None:
@@ -70,6 +59,8 @@ def main():
                 pos_err.append(np.hypot(dx - rec["x"], dy - rec["y"]))
             speeds.append(eng.last_speed)
 
+    cap.release()
+    eng.end(len(gt) * dt)
     # ---- match events ------------------------------------------------
     gt_events = [(i, r["event"]) for i, r in enumerate(gt) if r["event"]]
     det_simple = [(i, e[0], e[1]) for i, e in det_events]
